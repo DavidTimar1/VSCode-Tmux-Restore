@@ -142,6 +142,20 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
     void vscode.window.showWarningMessage(NO_PROC_MSG);
     return;
   }
+  const pending = load(ctx).length;
+  if (pending > 0) {
+    // Modal so a stray click on the title-bar icon cannot open tabs; Cancel and Escape both return undefined.
+    const ok = 'Restore';
+    const pick = await vscode.window.showWarningMessage(
+      `Tmux Restore: reopen ${pending} saved tab(s)? Sessions already open in this window are skipped.`,
+      { modal: true },
+      ok,
+    );
+    if (pick !== ok) {
+      log('Restore: cancelled by user');
+      return;
+    }
+  }
   replaceMode = true;
   await exclusive(async () => {
     const saved = load(ctx);

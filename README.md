@@ -54,7 +54,7 @@ Limits:
 ## Commands and icons
 
 - `Tmux Restore: Save tabs`: saves now, and may save an empty list.
-- `Tmux Restore: Restore tabs`: reopens the saved tabs.
+- `Tmux Restore: Restore tabs`: asks for confirmation, then reopens the saved tabs.
 - `Tmux Restore: Show detection log`: opens the "Tmux Restore" output channel.
 
 The editor title bar (top right, next to the split editor icon) has two icons: a save icon that runs `Save tabs` and a history icon that runs `Restore tabs`.
