@@ -53,7 +53,7 @@ Limits:
 
 ## Commands and icons
 
-- `Tmux Restore: Save tabs`: saves now, and may save an empty list.
+- `Tmux Restore: Save tabs`: saves now. When the save would remove saved tabs that are no longer detected, it names them and asks for confirmation first; Cancel keeps the saved list.
 - `Tmux Restore: Restore tabs`: asks for confirmation, then reopens the saved tabs.
 - `Tmux Restore: Show detection log`: opens the "Tmux Restore" output channel.
 

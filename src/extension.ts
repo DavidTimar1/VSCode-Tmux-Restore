@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { droppedBy } from './drops';
 import { collectClients, explainNoMatch, hasProc, matchShell, shq, typable, SocketReport } from './detect';
 
 interface SavedTab {
@@ -99,15 +100,29 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
     }
     return;
   }
-  if (manual) {
-    replaceMode = true;
-  }
   await exclusive(async () => {
-    const mode = replaceMode ? 'replace' : 'merge';
+    const mode = manual || replaceMode ? 'replace' : 'merge';
     const what = `${manual ? 'Save (manual)' : 'Save (auto)'}, mode ${mode}`;
     const found = await detectAll(what);
     const detected = found.map((f) => f.tab);
     const existing = load(ctx);
+    if (manual) {
+      const dropped = droppedBy(existing, detected);
+      if (dropped.length > 0) {
+        // Modal inside exclusive() so no other save or restore writes while the dialog is open; Cancel and Escape return undefined.
+        const ok = 'Save';
+        const pick = await vscode.window.showWarningMessage(
+          `Tmux Restore: this save removes ${dropped.length} saved tab(s): ${dropped.map((t) => t.session).join(', ')}. Save anyway?`,
+          { modal: true },
+          ok,
+        );
+        if (pick !== ok) {
+          log(`${what}: cancelled by user, kept ${existing.length} saved tab(s)`);
+          return;
+        }
+      }
+      replaceMode = true;
+    }
     let tabs = detected;
     if (!manual && detected.length === 0 && existing.length > 0) {
       log(`${what}: no tmux tabs found, kept the ${existing.length} saved tab(s)`);
