@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { droppedBy } from './drops';
+import { listLabels, restoreName, tabLabel } from './naming';
 import { collectClients, explainNoMatch, hasProc, matchShell, shq, typable, SocketReport } from './detect';
 
 interface SavedTab {
@@ -108,18 +109,20 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
     const existing = load(ctx);
     if (manual) {
       const dropped = droppedBy(existing, detected);
+      const lines = [
+        detected.length > 0
+          ? `Save ${detected.length} tab(s): ${listLabels(detected)}.`
+          : 'No tab is attached to tmux, so this save leaves the saved list empty.',
+      ];
       if (dropped.length > 0) {
-        // Modal inside exclusive() so no other save or restore writes while the dialog is open; Cancel and Escape return undefined.
-        const ok = 'Save';
-        const pick = await vscode.window.showWarningMessage(
-          `Tmux Restore: this save removes ${dropped.length} saved tab(s): ${dropped.map((t) => t.session).join(', ')}. Save anyway?`,
-          { modal: true },
-          ok,
-        );
-        if (pick !== ok) {
-          log(`${what}: cancelled by user, kept ${existing.length} saved tab(s)`);
-          return;
-        }
+        lines.push(`It removes ${dropped.length} saved tab(s): ${listLabels(dropped)}.`);
+      }
+      // Modal inside exclusive() so no other save or restore writes while the dialog is open; Cancel and Escape return undefined.
+      const ok = 'Save';
+      const pick = await vscode.window.showWarningMessage(`Tmux Restore: ${lines.join(' ')}`, { modal: true }, ok);
+      if (pick !== ok) {
+        log(`${what}: cancelled by user, kept ${existing.length} saved tab(s)`);
+        return;
       }
       replaceMode = true;
     }
@@ -145,7 +148,7 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
       void vscode.window.showInformationMessage(
         `Tmux Restore: saved ${tabs.length} tab(s)` +
           (tabs.length
-            ? `: ${tabs.map((t) => `${t.name} (${t.session})`).join(', ')}`
+            ? `: ${listLabels(tabs)}`
             : '. No tab is attached to tmux; see "Tmux Restore: Show detection log".'),
       );
     }
@@ -157,12 +160,13 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
     void vscode.window.showWarningMessage(NO_PROC_MSG);
     return;
   }
-  const pending = load(ctx).length;
+  const pendingTabs = load(ctx);
+  const pending = pendingTabs.length;
   if (pending > 0) {
     // Modal so a stray click on the title-bar icon cannot open tabs; Cancel and Escape both return undefined.
     const ok = 'Restore';
     const pick = await vscode.window.showWarningMessage(
-      `Tmux Restore: reopen ${pending} saved tab(s)? Sessions already open in this window are skipped.`,
+      `Tmux Restore: reopen ${pending} saved tab(s): ${listLabels(pendingTabs)}. Sessions already open in this window are skipped.`,
       { modal: true },
       ok,
     );
@@ -186,17 +190,17 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
     for (const tab of saved) {
       const key = `${tab.socket ?? ''}\n${tab.session}`;
       if (have.has(key)) {
-        skipped.push(`${tab.session} (already open)`);
+        skipped.push(`${tabLabel(tab)} (already open)`);
         log(`  skip '${tab.session}': already attached in a tab of this window`);
         continue;
       }
       if (!typable(tab.session) || (tab.socket !== undefined && !typable(tab.socket))) {
-        skipped.push(`${tab.session} (unsafe characters)`);
+        skipped.push(`${tabLabel(tab)} (unsafe characters)`);
         log(`  skip ${JSON.stringify(tab.session)}: value contains control characters`);
         continue;
       }
       const cmd = `tmux ${tab.socket ? `-S ${shq(tab.socket)} ` : ''}new-session -A -s ${shq(tab.session)}`;
-      const term = vscode.window.createTerminal({ name: tab.session, location: vscode.TerminalLocation.Editor });
+      const term = vscode.window.createTerminal({ name: restoreName(tab, vscode.env.shell), location: vscode.TerminalLocation.Editor });
       term.sendText(cmd, true);
       have.add(key);
       opened++;

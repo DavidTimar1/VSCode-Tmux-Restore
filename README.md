@@ -42,7 +42,7 @@ Do not take my word for it. Paste this repository into an AI and ask:
 - Saves tab name, session and socket (the socket only when it is not the default one) in the workspace state.
 - Saves automatically when a tab opens or closes (after 2 s) and every 30 s. It also saves 2 s and 6 s after a command starting with `tmux` is started in a tab (needs VS Code shell integration; without it the 30 s save still covers it). After the window starts, automatic saves are in merge mode: they add newly detected tabs and never remove an entry. After you run `Save tabs` or `Restore tabs` in this window session, automatic saves are in replace mode and track the open tabs. An automatic save never replaces a non-empty saved list with an empty one. The mode is written in the detection log on every save.
 - Tabs that are not attached to tmux are not saved.
-- Restore opens one bash terminal per saved entry, each as its own tab in the main editor area, named after its session, and types `tmux new-session -A -s '<session>'`. A missing session is created. After you detach, the tab keeps its bash prompt. The location of an existing terminal cannot be read from the API for terminals the extension did not create, so restore always uses the editor area.
+- Restore opens one bash terminal per saved entry, each as its own tab in the main editor area, named with the name the tab had when saved (a tab named after the session, `tmux`, a shell such as `bash`, or your default shell gets the session name instead), and types `tmux new-session -A -s '<session>'`. A missing session is created. After you detach, the tab keeps its bash prompt. The location of an existing terminal cannot be read from the API for terminals the extension did not create, so restore always uses the editor area.
 - Restore skips sessions that are already attached in a tab of this window.
 - The saved list is kept in VS Code's own per-folder state, on the machine running the VS Code window (in its workspace storage), so it survives window reloads and server reboots.
 
@@ -53,8 +53,8 @@ Limits:
 
 ## Commands and icons
 
-- `Tmux Restore: Save tabs`: saves now. When the save would remove saved tabs that are no longer detected, it names them and asks for confirmation first; Cancel keeps the saved list.
-- `Tmux Restore: Restore tabs`: asks for confirmation, then reopens the saved tabs.
+- `Tmux Restore: Save tabs`: saves now, after a confirmation dialog that lists the tabs to save and, when any, the saved tabs the save removes; Cancel or Escape writes nothing. Tabs are always shown as `name (session)`.
+- `Tmux Restore: Restore tabs`: lists the saved tabs and asks for confirmation, then reopens them.
 - `Tmux Restore: Show detection log`: opens the "Tmux Restore" output channel.
 
 The editor title bar (top right, next to the split editor icon) has two icons: a save icon that runs `Save tabs` and a history icon that runs `Restore tabs`.
