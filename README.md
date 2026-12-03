@@ -42,14 +42,14 @@ Do not take my word for it. Paste this repository into an AI and ask:
 - Saves tab name, session and socket (the socket only when it is not the default one) in the workspace state.
 - Saves automatically when a tab opens or closes (after 2 s) and every 30 s. It also saves 2 s and 6 s after a command starting with `tmux` is started in a tab (needs VS Code shell integration; without it the 30 s save still covers it). After the window starts, automatic saves are in merge mode: they add newly detected tabs and never remove an entry. After you run `Save tabs` or `Restore tabs` in this window session, automatic saves are in replace mode and track the open tabs. An automatic save never replaces a non-empty saved list with an empty one. The mode is written in the detection log on every save.
 - Tabs that are not attached to tmux are not saved.
-- Restore opens one bash terminal per saved entry, each as its own tab in the main editor area, named with the name the tab had when saved (a tab named after the session, `tmux`, a shell such as `bash`, or your default shell gets the session name instead), and types `tmux new-session -A -s '<session>'`. A missing session is created. After you detach, the tab keeps its bash prompt. The location of an existing terminal cannot be read from the API for terminals the extension did not create, so restore always uses the editor area.
+- Restore opens one bash terminal per saved entry, each as its own tab in the main editor area, named with the name the tab had when saved (a tab named after the session, `tmux`, a shell such as `bash`, or your default shell gets the session name instead), and types `tmux new-session -A -s '<session>'`. A missing session is created. After you detach, the tab keeps its bash prompt. Save also records each tab's editor group and its position in that group, read from the open editor tabs (a terminal is matched to its tab by name). Restore opens tabs in that order, each in its saved group, so groups and tab order come back; skipped (already open) sessions can shift positions slightly. A terminal in the panel, or one whose name matches no editor tab, has no readable location and reopens in the editor area; panel splits are not restored. Moving or reordering terminal tabs triggers an automatic save.
 - Restore skips sessions that are already attached in a tab of this window.
 - The saved list is kept in VS Code's own per-folder state, on the machine running the VS Code window (in its workspace storage), so it survives window reloads and server reboots.
 
 Limits:
 
 - On a host without `/proc` the commands show a message and do nothing.
-- Replaying typed commands and split or group layout are not supported.
+- Replaying typed commands and split terminals in the panel are not supported. Editor groups and tab order are restored.
 
 ## Commands and icons
 
@@ -65,7 +65,8 @@ Run `Tmux Restore: Show detection log`. Every save and restore writes, per termi
 
 - the tab name and its shell PID;
 - every tmux socket queried, with the number of clients found on it;
-- the result: the matched session, or the reason it failed.
+- the result: the matched session, or the reason it failed;
+- the tab's place: `editor group <g>, index <i>`, or `no editor tab matched` with the terminal tab labels VS Code reported (the tab then reopens in the editor area without a saved place).
 
 Failure reasons:
 

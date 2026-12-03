@@ -1,12 +1,17 @@
 import * as vscode from 'vscode';
 import { droppedBy } from './drops';
 import { listLabels, restoreName, tabLabel } from './naming';
+import { matchTabs, sortByPosition, GroupTabs } from './position';
 import { collectClients, explainNoMatch, hasProc, matchShell, shq, typable, SocketReport } from './detect';
 
 interface SavedTab {
   name: string;
   session: string;
   socket?: string;
+  /** Editor group, 1..n; absent when no editor tab matched or saved by 0.1.8 and earlier. */
+  group?: number;
+  /** Position among the terminal tabs of that group, from 0. */
+  index?: number;
 }
 
 interface SavedState {
@@ -63,7 +68,13 @@ async function detectAll(what: string): Promise<Found[]> {
   log(`${what}: ${vscode.window.terminals.length} terminal(s) open`);
   logReports(reports);
   const found: Found[] = [];
-  for (const t of vscode.window.terminals) {
+  const groups: GroupTabs[] = vscode.window.tabGroups.all.map((g) => ({
+    viewColumn: g.viewColumn,
+    labels: g.tabs.map((tab) => (tab.input instanceof vscode.TabInputTerminal ? tab.label : undefined)),
+  }));
+  const terminals = vscode.window.terminals;
+  const match = matchTabs(terminals.map((t) => t.name), groups);
+  for (const [i, t] of terminals.entries()) {
     const { pid, why } = await shellPid(t);
     if (pid === undefined) {
       log(`  terminal '${t.name}': skipped, ${why}`);
@@ -79,6 +90,14 @@ async function detectAll(what: string): Promise<Found[]> {
     if (m.socket) {
       tab.socket = m.socket;
     }
+    const pos = match.positions[i];
+    if (pos) {
+      tab.group = pos.group;
+      tab.index = pos.index;
+      log(`    editor group ${pos.group}, index ${pos.index}`);
+    } else {
+      log(`    no editor tab matched; terminal tab labels seen: ${match.labelsSeen.length ? match.labelsSeen.map((l) => JSON.stringify(l)).join(', ') : '(none)'}`);
+    }
     found.push({ terminal: t, tab });
   }
   return found;
@@ -90,7 +109,9 @@ function load(ctx: vscode.ExtensionContext): SavedTab[] {
     return [];
   }
   return s.tabs.filter(
-    (t) => t && typeof t.name === 'string' && typeof t.session === 'string' && (t.socket === undefined || typeof t.socket === 'string'),
+    (t) => t && typeof t.name === 'string' && typeof t.session === 'string' && (t.socket === undefined || typeof t.socket === 'string') &&
+      (t.group === undefined || typeof t.group === 'number') &&
+      (t.index === undefined || typeof t.index === 'number'),
   );
 }
 
@@ -126,7 +147,7 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
       }
       replaceMode = true;
     }
-    let tabs = detected;
+    let tabs = sortByPosition(detected);
     if (!manual && detected.length === 0 && existing.length > 0) {
       log(`${what}: no tmux tabs found, kept the ${existing.length} saved tab(s)`);
       return;
@@ -134,8 +155,25 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
     if (!manual && !replaceMode) {
       const keyOf = (t: SavedTab) => `${t.socket ?? ''}\n${t.session}`;
       const known = new Set(existing.map(keyOf));
+      const now = new Map(detected.map((t) => [keyOf(t), t]));
       const added = detected.filter((t) => !known.has(keyOf(t)));
-      tabs = existing.concat(added);
+      // Entries still detected take their fresh position; others keep the saved one.
+      const refreshed = existing.map((t) => {
+        const d = now.get(keyOf(t));
+        if (!d) {
+          return t;
+        }
+        const r: SavedTab = { name: t.name, session: t.session };
+        if (t.socket) {
+          r.socket = t.socket;
+        }
+        if (d.group !== undefined && d.index !== undefined) {
+          r.group = d.group;
+          r.index = d.index;
+        }
+        return r;
+      });
+      tabs = sortByPosition(refreshed.concat(added));
       log(`${what}: ${added.length} new tab(s) added, no entry removed`);
     }
     if (!manual && JSON.stringify(existing) === JSON.stringify(tabs)) {
@@ -187,7 +225,7 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
     const have = new Set(attached.map((f) => `${f.tab.socket ?? ''}\n${f.tab.session}`));
     let opened = 0;
     const skipped: string[] = [];
-    for (const tab of saved) {
+    for (const tab of sortByPosition(saved)) {
       const key = `${tab.socket ?? ''}\n${tab.session}`;
       if (have.has(key)) {
         skipped.push(`${tabLabel(tab)} (already open)`);
@@ -200,11 +238,15 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
         continue;
       }
       const cmd = `tmux ${tab.socket ? `-S ${shq(tab.socket)} ` : ''}new-session -A -s ${shq(tab.session)}`;
-      const term = vscode.window.createTerminal({ name: restoreName(tab, vscode.env.shell), location: vscode.TerminalLocation.Editor });
+      const positioned = tab.group !== undefined && tab.index !== undefined;
+      const term = vscode.window.createTerminal({
+        name: restoreName(tab, vscode.env.shell),
+        location: positioned ? { viewColumn: tab.group as vscode.ViewColumn, preserveFocus: true } : vscode.TerminalLocation.Editor,
+      });
       term.sendText(cmd, true);
       have.add(key);
       opened++;
-      log(`  restored '${tab.session}' in the editor area: ${cmd}`);
+      log(`  restored '${tab.session}' in the editor area${positioned ? `, group ${tab.group}, index ${tab.index}` : ''}: ${cmd}`);
     }
     void vscode.window.showInformationMessage(
       `Tmux Restore: restored ${opened} tab(s)` + (skipped.length ? `, skipped ${skipped.length}: ${skipped.join(', ')}` : ''),
@@ -252,6 +294,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
   ctx.subscriptions.push(
     vscode.window.onDidOpenTerminal(schedule),
     vscode.window.onDidCloseTerminal(schedule),
+    // Moving or reordering terminal tabs: only events that touch a terminal tab, so editing files saves nothing.
+    vscode.window.tabGroups.onDidChangeTabs((e) => {
+      if ([...e.opened, ...e.closed, ...e.changed].some((t) => t.input instanceof vscode.TabInputTerminal)) {
+        schedule();
+      }
+    }),
     vscode.window.onDidStartTerminalShellExecution(onShellStart),
     {
       dispose: () => {
