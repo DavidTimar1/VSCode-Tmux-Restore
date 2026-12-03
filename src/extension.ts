@@ -12,6 +12,8 @@ interface SavedTab {
   group?: number;
   /** Position among the terminal tabs of that group, from 0. */
   index?: number;
+  /** True when the terminal sat in the terminal panel at save time (no editor tab matched); absent in 0.1.9 and earlier. */
+  panel?: boolean;
 }
 
 interface SavedState {
@@ -96,7 +98,8 @@ async function detectAll(what: string): Promise<Found[]> {
       tab.index = pos.index;
       log(`    editor group ${pos.group}, index ${pos.index}`);
     } else {
-      log(`    no editor tab matched; terminal tab labels seen: ${match.labelsSeen.length ? match.labelsSeen.map((l) => JSON.stringify(l)).join(', ') : '(none)'}`);
+      tab.panel = true;
+      log(`    no editor tab matched, saved as a panel tab; terminal tab labels seen: ${match.labelsSeen.length ? match.labelsSeen.map((l) => JSON.stringify(l)).join(', ') : '(none)'}`);
     }
     found.push({ terminal: t, tab });
   }
@@ -111,7 +114,8 @@ function load(ctx: vscode.ExtensionContext): SavedTab[] {
   return s.tabs.filter(
     (t) => t && typeof t.name === 'string' && typeof t.session === 'string' && (t.socket === undefined || typeof t.socket === 'string') &&
       (t.group === undefined || typeof t.group === 'number') &&
-      (t.index === undefined || typeof t.index === 'number'),
+      (t.index === undefined || typeof t.index === 'number') &&
+      (t.panel === undefined || typeof t.panel === 'boolean'),
   );
 }
 
@@ -170,6 +174,8 @@ async function save(ctx: vscode.ExtensionContext, manual: boolean): Promise<void
         if (d.group !== undefined && d.index !== undefined) {
           r.group = d.group;
           r.index = d.index;
+        } else if (d.panel) {
+          r.panel = true;
         }
         return r;
       });
@@ -238,15 +244,18 @@ async function restore(ctx: vscode.ExtensionContext): Promise<void> {
         continue;
       }
       const cmd = `tmux ${tab.socket ? `-S ${shq(tab.socket)} ` : ''}new-session -A -s ${shq(tab.session)}`;
-      const positioned = tab.group !== undefined && tab.index !== undefined;
+      const inPanel = tab.panel === true;
+      const positioned = !inPanel && tab.group !== undefined && tab.index !== undefined;
       const term = vscode.window.createTerminal({
         name: restoreName(tab, vscode.env.shell),
-        location: positioned ? { viewColumn: tab.group as vscode.ViewColumn, preserveFocus: true } : vscode.TerminalLocation.Editor,
+        location: inPanel
+          ? vscode.TerminalLocation.Panel
+          : positioned ? { viewColumn: tab.group as vscode.ViewColumn, preserveFocus: true } : vscode.TerminalLocation.Editor,
       });
       term.sendText(cmd, true);
       have.add(key);
       opened++;
-      log(`  restored '${tab.session}' in the editor area${positioned ? `, group ${tab.group}, index ${tab.index}` : ''}: ${cmd}`);
+      log(`  restored '${tab.session}' ${inPanel ? 'in the panel' : 'in the editor area'}${positioned ? `, group ${tab.group}, index ${tab.index}` : ''}: ${cmd}`);
     }
     void vscode.window.showInformationMessage(
       `Tmux Restore: restored ${opened} tab(s)` + (skipped.length ? `, skipped ${skipped.length}: ${skipped.join(', ')}` : ''),

@@ -2,7 +2,7 @@
   "name": "tmux-tab-restore",
   "displayName": "Tmux Tab Restore",
   "description": "Save and restore VS Code terminal tabs attached to tmux sessions over Remote-SSH.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "publisher": "local",
   "license": "MIT",
   "repository": {

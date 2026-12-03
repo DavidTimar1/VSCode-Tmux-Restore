@@ -14,6 +14,8 @@ export interface Position {
 export interface MatchResult {
   /** One entry per terminal name given, in the same order; undefined when no editor tab matched. */
   positions: (Position | undefined)[];
+  /** One entry per terminal name: true when no editor tab matched, so the terminal is taken to sit in the panel. */
+  panel: boolean[];
   /** Every terminal tab label seen, in scan order. */
   labelsSeen: string[];
 }
@@ -48,17 +50,19 @@ export function matchTabs(terminalNames: string[], groups: GroupTabs[]): MatchRe
   });
   const cols = [...new Set(raw.filter((r) => r !== undefined).map((r) => r!.viewColumn))].sort((a, b) => a - b);
   const positions = raw.map((r) => (r ? { group: cols.indexOf(r.viewColumn) + 1, index: r.index } : undefined));
-  return { positions, labelsSeen };
+  return { positions, panel: positions.map((p) => p === undefined), labelsSeen };
 }
 
 export interface Placed {
   group?: number;
   index?: number;
+  panel?: boolean;
 }
 
-/** Order by group, then index; entries without a position go last in their current order. */
+/** Order by group, then index; then entries without a position in their current order; panel entries last, in their current order. */
 export function sortByPosition<T extends Placed>(items: T[]): T[] {
   const has = (t: T) => typeof t.group === 'number' && typeof t.index === 'number';
   const placed = items.filter(has).sort((a, b) => a.group! - b.group! || a.index! - b.index!);
-  return placed.concat(items.filter((t) => !has(t)));
+  const rest = items.filter((t) => !has(t));
+  return placed.concat(rest.filter((t) => !t.panel), rest.filter((t) => t.panel));
 }
