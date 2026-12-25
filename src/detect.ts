@@ -77,9 +77,8 @@ function extraSockets(): { sockets: string[]; note: string } {
   return { sockets: out, note: `socket dir ${dir}: ${names.length} entries, ${out.length} non-default socket(s)${skipped.length ? `, skipped not owned by uid ${uid}: ${skipped.join(', ')}` : ''}` };
 }
 
-function runTmux(socket: string | undefined): Promise<{ stdout: string } | { error: string }> {
-  const args = socket ? ['-S', socket] : [];
-  args.push('list-clients', '-F', '#{client_pid} #{client_session}');
+function runTmux(socket: string | undefined, command: string[]): Promise<{ stdout: string } | { error: string }> {
+  const args = socket ? ['-S', socket, ...command] : command;
   return new Promise((resolve) => {
     execFile('tmux', args, { timeout: 5000, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       if (err) {
@@ -98,6 +97,16 @@ function runTmux(socket: string | undefined): Promise<{ stdout: string } | { err
   });
 }
 
+/** The sessions running on one socket, or undefined when tmux cannot be asked. */
+export async function listSessions(socket: string | undefined): Promise<Set<string> | undefined> {
+  const r = await runTmux(socket, ['list-sessions', '-F', '#{session_name}']);
+  if ('error' in r) {
+    // No server on the socket is an answer: nothing runs there.
+    return /no server running|error connecting to .*No such file or directory/.test(r.error) ? new Set() : undefined;
+  }
+  return new Set(r.stdout.split('\n').filter((l) => l !== ''));
+}
+
 /** Query every tmux socket once. */
 export async function collectClients(): Promise<SocketReport[]> {
   const reports: SocketReport[] = [];
@@ -107,7 +116,7 @@ export async function collectClients(): Promise<SocketReport[]> {
     targets.push({ label: s, socket: s });
   }
   for (const t of targets) {
-    const r = await runTmux(t.socket);
+    const r = await runTmux(t.socket, ['list-clients', '-F', '#{client_pid} #{client_session}']);
     if ('error' in r) {
       reports.push({ label: t.label, socket: t.socket, clients: [], note: r.error });
       continue;

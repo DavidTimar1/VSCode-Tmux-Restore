@@ -31,5 +31,8 @@ jobs:
       - name: Type check and compile (strict)
         run: npx tsc -p .
 
+      - name: Run the tests
+        run: npm test
+
       - name: Package the extension
         run: npx --no-install vsce package --no-dependencies

@@ -2,7 +2,7 @@
   "name": "tmux-tab-restore",
   "displayName": "Tmux Tab Restore",
   "description": "Save and restore VS Code terminal tabs attached to tmux sessions over Remote-SSH.",
-  "version": "0.1.10",
+  "version": "0.2.0",
   "publisher": "local",
   "license": "MIT",
   "repository": {
@@ -54,6 +54,8 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "pretest": "npm run compile",
+    "test": "node --test test/history.test.js test/extension.test.js",
     "package": "npx --no-install vsce package --no-dependencies"
   },
   "devDependencies": {
@@ -63,6 +65,6 @@
     "typescript": "^5.4.0"
   },
   "overrides": {
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.10"
   }
 }
